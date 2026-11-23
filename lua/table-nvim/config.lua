@@ -1,6 +1,6 @@
 ---@class (exact) TableNvimConfig Configuration of this plugin.
 ---@field padd_column_separators boolean Insert a space around column separators.
----@field mappings TableNvimMappings Keymappings.
+---@field mappings TableNvimMappings Keymappings. `next` and `prev` work in Normal and Insert mode. All other mappings work in Normal mode.
 
 ---@class (exact) TableNvimMappings Keymappings used in this plugin.
 ---@field next string Go to next cell.
@@ -19,21 +19,21 @@
 
 ---@type TableNvimConfig
 local uconf = {
-  padd_column_separators = true,   -- Insert a space around column separators.
-  mappings = {                     -- next and prev work in Normal and Insert mode. All other mappings work in Normal mode.
-    next = '<TAB>',                -- Go to next cell.
-    prev = '<S-TAB>',              -- Go to previous cell.
-    insert_row_up = '<A-k>',       -- Insert a row above the current row.
-    insert_row_down = '<A-j>',     -- Insert a row below the current row.
-    move_row_up = '<A-S-k>',       -- Move the current row up.
-    move_row_down = '<A-S-j>',     -- Move the current row down.
-    insert_column_left = '<A-h>',  -- Insert a column to the left of current column.
-    insert_column_right = '<A-l>', -- Insert a column to the right of current column.
-    move_column_left = '<A-S-h>',  -- Move the current column to the left.
-    move_column_right = '<A-S-l>', -- Move the current column to the right.
-    insert_table = '<A-t>',        -- Insert a new table.
-    insert_table_alt = '<A-S-t>',  -- Insert a new table that is not surrounded by pipes.
-    delete_column = '<A-d>',       -- Delete the column under cursor.
+  padd_column_separators = true,
+  mappings = {
+    next = '<TAB>',
+    prev = '<S-TAB>',
+    insert_row_up = '<A-k>',
+    insert_row_down = '<A-j>',
+    move_row_up = '<A-S-k>',
+    move_row_down = '<A-S-j>',
+    insert_column_left = '<A-h>',
+    insert_column_right = '<A-l>',
+    move_column_left = '<A-S-h>',
+    move_column_right = '<A-S-l>',
+    insert_table = '<A-t>',
+    insert_table_alt = '<A-S-t>',
+    delete_column = '<A-d>',
   }
 }
 
