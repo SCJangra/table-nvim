@@ -97,7 +97,7 @@ function M.move(next)
   local pos = api.nvim_win_get_cursor(0)
   pos[1] = pos[1] - 1 -- Change to 0 based indexing.
 
-  local node = ts.get_node { pos = pos }
+  local node = utils.get_node { pos = pos }
   if not node or not utils.is_tbl_node(node) then return end
 
   local cell = get_node(node, pos[1], pos[2], next)
@@ -109,7 +109,7 @@ function M.move(next)
 end
 
 function M.next()
-  local node = ts.get_node()
+  local node = utils.get_node()
 
   if not node or not utils.is_tbl_node(node) then
     return conf.get_config().mappings.next
@@ -119,7 +119,7 @@ function M.next()
 end
 
 function M.prev()
-  local node = ts.get_node()
+  local node = utils.get_node()
 
   if not node or not utils.is_tbl_node(node) then
     return conf.get_config().mappings.prev

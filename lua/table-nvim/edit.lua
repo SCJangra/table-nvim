@@ -1,4 +1,3 @@
-local ts = vim.treesitter
 local api = vim.api
 
 local utils = require('table-nvim.utils')
@@ -10,7 +9,7 @@ local M = {}
 ---Add a new column to the table.
 ---@param left boolean If `true` the column is added to the left of current column, and to the right otherwise.
 local function insert_column(left)
-  local root = utils.get_tbl_root(ts.get_node());
+  local root = utils.get_tbl_root(utils.get_node());
   if not root then return end
 
   local t = MdTable:new(root)
@@ -27,7 +26,7 @@ function M.insert_column_right() insert_column(false) end
 ---Insert a new column to the table.
 ---@param up boolean If `true` the row is insert above current row, and below otherwise.
 local function insert_row(up)
-  local root = utils.get_tbl_root(ts.get_node());
+  local root = utils.get_tbl_root(utils.get_node());
   if not root then return end
 
   local t = MdTable:new(root)
@@ -54,7 +53,7 @@ function M.insert_table_alt()
 end
 
 function M.delete_current_column()
-  local root = utils.get_tbl_root(ts.get_node());
+  local root = utils.get_tbl_root(utils.get_node());
   if not root then return end
 
   local t = MdTable:new(root)
@@ -63,7 +62,7 @@ function M.delete_current_column()
 end
 
 local function move_column(left)
-  local root = utils.get_tbl_root(ts.get_node());
+  local root = utils.get_tbl_root(utils.get_node());
   if not root then return end
 
   local t = MdTable:new(root)
@@ -83,7 +82,7 @@ function M.move_column_left() move_column(true) end
 function M.move_column_right() move_column(false) end
 
 local function move_row(up)
-  local root = utils.get_tbl_root(ts.get_node());
+  local root = utils.get_tbl_root(utils.get_node());
   if not root then return end
 
   local start = root:start() + C.DELIMITER_ROW

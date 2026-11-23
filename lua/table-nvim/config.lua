@@ -1,5 +1,6 @@
 ---@class (exact) TableNvimConfig Configuration of this plugin.
 ---@field padd_column_separators boolean Insert a space around column separators.
+---@field filetypes string[] Filetypes to attach to. Compound filetypes match if any part is listed.
 ---@field mappings TableNvimMappings Keymappings. `next` and `prev` work in Normal and Insert mode. All other mappings work in Normal mode.
 
 ---@class (exact) TableNvimMappings Keymappings used in this plugin.
@@ -20,6 +21,7 @@
 ---@type TableNvimConfig
 local uconf = {
   padd_column_separators = true,
+  filetypes = { 'markdown', 'mdx' },
   mappings = {
     next = '<TAB>',
     prev = '<S-TAB>',

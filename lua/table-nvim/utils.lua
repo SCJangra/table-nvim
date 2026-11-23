@@ -16,6 +16,18 @@ local conf = require('table-nvim.config')
 
 local M = {}
 
+---Returns the markdown node under the cursor.
+---@param opts? vim.treesitter.get_node.Opts
+---@return TSNode?
+function M.get_node(opts)
+  local parser = vim.treesitter.get_parser(0, 'markdown', { error = false })
+  if not parser then return nil end
+
+  parser:parse()
+
+  return vim.treesitter.get_node(vim.tbl_extend('force', { lang = 'markdown' }, opts or {}))
+end
+
 ---Returns `true` if the node is the root of a markdown table and `false` otherwise.
 ---@param node TSNode The node to check.
 function M.is_tbl_root(node)
