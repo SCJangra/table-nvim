@@ -30,8 +30,8 @@ local uconf = {
   padd_column_separators = true,
   filetypes = { 'markdown', 'mdx' },
   sort_symbols = {
-    asc = '▴',
-    desc = '▾',
+    asc = '↑ ',
+    desc = '↓ ',
   },
   mappings = {
     next = '<TAB>',
