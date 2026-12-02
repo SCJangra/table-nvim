@@ -3,7 +3,7 @@ local MdTable = require('table-nvim.md_table')
 local conf = require('table-nvim.config')
 local maps = require('table-nvim.keymaps')
 local settings = require('table-nvim.settings')
-
+local SortOrder = require('table-nvim.settings.parser.command.sort.order.sort_order')
 
 local api = vim.api
 
@@ -11,6 +11,14 @@ local group_id = api.nvim_create_augroup('table-nvim', { clear = true })
 
 local M = {}
 
+---The highlight of the sort symbols in headers.
+function M.set_highlights()
+  api.nvim_set_hl(0, SortOrder.highlight, { link = 'Special', default = true })
+end
+
+M.set_highlights()
+-- A color scheme clears it
+api.nvim_create_autocmd('ColorScheme', { group = group_id, callback = M.set_highlights })
 
 ---Format the table under the cursor and apply its settings.
 function M.render()

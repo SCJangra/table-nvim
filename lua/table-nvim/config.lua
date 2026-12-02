@@ -2,7 +2,11 @@
 ---@field padd_column_separators boolean Insert a space around column separators.
 ---@field filetypes string[] Filetypes to attach to. Compound filetypes match if any part is listed.
 ---@field mappings TableNvimMappings Keymappings. `next` and `prev` work in Normal and Insert mode. All other mappings work in Normal mode.
+---@field sort_symbols TableNvimSortSymbols Shown in the header of a sorted column.
 
+---@class (exact) TableNvimSortSymbols Symbols shown in the header of a sorted column.
+---@field asc string Sorted in ascending order.
+---@field desc string Sorted in descending order.
 
 ---@class (exact) TableNvimMappings Keymappings used in this plugin.
 ---@field next string Go to next cell.
@@ -25,7 +29,10 @@ local M = {}
 local uconf = {
   padd_column_separators = true,
   filetypes = { 'markdown', 'mdx' },
-
+  sort_symbols = {
+    asc = '▴',
+    desc = '▾',
+  },
   mappings = {
     next = '<TAB>',
     prev = '<S-TAB>',

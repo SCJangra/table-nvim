@@ -7,6 +7,7 @@ local conf = require('table-nvim.config')
 
 local api, ts, fn = vim.api, vim.treesitter, vim.fn
 
+local ns = api.nvim_create_namespace('table-nvim')
 
 ---@class (exact) MdTableCell
 ---@field type CellType The type of this cell.
@@ -15,7 +16,7 @@ local api, ts, fn = vim.api, vim.treesitter, vim.fn
 ---@class (exact) MdTableColInfo Information about a column in the table, including the delimiter (`|`) columns.
 ---@field max_width number Text width of the column.
 ---@field alignment ColAlign How to align this column.
-
+---@field sort_order SortOrder? The order this column is sorted in, if the table is sorted by it.
 
 ---@class (exact) MdTable Information about a markdown table.
 ---@field rows MdTableCell[][] Rows in this table.
@@ -151,17 +152,22 @@ function MdTable.template(pipes)
     indent_text = { '', '', '' },
   }
 
-  return setmetatable(m, MdTable):generate_rows()
+  return (setmetatable(m, MdTable):generate_rows())
 end
 
 ---Generate an array of formatted rows.
----@return string[]
+---@return string[] lines The rows.
+---@return number[] offsets The 0-based byte column where each header cell starts.
 function MdTable:generate_rows()
-  local lines = {}
+  local lines, offsets = {}, {}
 
-  for index = 1, #self.rows do lines[index] = self:generate_row(index) end
+  for index = 1, #self.rows do
+    local line, cells = self:generate_row(index)
+    lines[index] = line
+    if index == 1 then offsets = cells end
+  end
 
-  return lines
+  return lines, offsets
 end
 
 ---Generate a single formatted row.
@@ -288,8 +294,28 @@ function MdTable:needs_pipes()
   return is_empty(header[#header])
 end
 
+---Show the sort symbol of every sorted column, over the spaces `sort` adds at the end of its header.
+---@param offsets number[] The 0-based byte column where each header cell starts, as rendered.
+function MdTable:set_sort_symbol(offsets)
+  for c, col in ipairs(self.cols) do
+    if not col.sort_order then goto continue end
+
+    local header = self.rows[1][c]
+    local at = offsets[c] + #header.type:format(header.text, col) - col.sort_order:symbol_width()
+    api.nvim_buf_set_extmark(0, ns, self.start, at, {
+      virt_text = { { col.sort_order:symbol(), col.sort_order.highlight } },
+      virt_text_pos = 'overlay',
+    })
+
+    ::continue::
+  end
+end
+
 ---Render the table to the buffer.
 function MdTable:render()
+  -- Before the lines change, which would move the old symbols out of the table
+  api.nvim_buf_clear_namespace(0, ns, self.start, self.end_)
+
   if vim.tbl_isempty(self.cols) then
     api.nvim_buf_set_lines(0, self.start, self.end_, true, {})
     return
@@ -297,12 +323,14 @@ function MdTable:render()
 
   if self:needs_pipes() then self.pipes = true end
 
-  local rows = self:generate_rows()
+  local rows, offsets = self:generate_rows()
 
   -- Don't mark the buffer modified for nothing
-  if vim.deep_equal(rows, api.nvim_buf_get_lines(0, self.start, self.end_, true)) then return end
+  if not vim.deep_equal(rows, api.nvim_buf_get_lines(0, self.start, self.end_, true)) then
+    api.nvim_buf_set_lines(0, self.start, self.end_, true, rows)
+  end
 
-  api.nvim_buf_set_lines(0, self.start, self.end_, true, rows)
+  self:set_sort_symbol(offsets)
 end
 
 ---Render a specific row (likely a newly inserted row) to the table.
@@ -350,13 +378,25 @@ end
 ---@return number?
 function MdTable:find_column(name)
   for c, cell in ipairs(self.rows[1]) do
-    if cell.text == name then return c end
+    if vim.trim(cell.text) == name then return c end
   end
 end
 
 ---Sort the body rows by columns, the first one first. Numbers come first. The sort is stable.
 ---@param keys { col: number, order: SortOrder }[] The columns to sort by, and their order.
 function MdTable:sort(keys)
+  -- Spaces at the end of the header for the sort symbol. They are trimmed when the table is read.
+  for _, k in ipairs(keys) do
+    local col, header = self.cols[k.col], self.rows[1][k.col]
+    if col.sort_order then goto continue end
+
+    col.sort_order = k.order
+    header.text = header.text .. (' '):rep(1 + k.order:symbol_width())
+    col.max_width = math.max(col.max_width, fn.strwidth(header.text))
+
+    ::continue::
+  end
+
   local body = {}
 
   for r = C.DELIMITER_ROW + 1, #self.rows do

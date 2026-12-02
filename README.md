@@ -24,6 +24,10 @@ Using [lazy.nvim](https://github.com/folke/lazy.nvim)
 {
   padd_column_separators = true,   -- Insert a space around column separators.
   filetypes = { 'markdown', 'mdx' }, -- Filetypes to attach to. Compound filetypes match if any part is listed.
+  sort_symbols = {                 -- Shown in the header of a sorted column.
+    asc = '▴',
+    desc = '▾',
+  },
   mappings = {                     -- next and prev work in Normal and Insert mode. All other mappings work in Normal mode.
     next = '<TAB>',                -- Go to next cell.
     prev = '<S-TAB>',              -- Go to previous cell.
