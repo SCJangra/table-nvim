@@ -1,17 +1,21 @@
 local C = require('table-nvim.constants')
+local CellType = require('table-nvim.cell_type')
+local ColAlign = require('table-nvim.col_align')
 local utils = require('table-nvim.utils')
+local TableNode = require('table-nvim.table_node')
 local conf = require('table-nvim.config')
 
 local api, ts, fn = vim.api, vim.treesitter, vim.fn
+
 
 ---@class (exact) MdTableCell
 ---@field type CellType The type of this cell.
 ---@field text string Text of this cell.
 
 ---@class (exact) MdTableColInfo Information about a column in the table, including the delimiter (`|`) columns.
----@field is_delimiter boolean Is this a delimiter column.
 ---@field max_width number Text width of the column.
----@field alighment ColAlign How to align this column.
+---@field alignment ColAlign How to align this column.
+
 
 ---@class (exact) MdTable Information about a markdown table.
 ---@field rows MdTableCell[][] Rows in this table.
@@ -19,23 +23,26 @@ local api, ts, fn = vim.api, vim.treesitter, vim.fn
 ---@field end_ number Index of the last row in the table.
 ---@field indent number Indentation of the table.
 ---@field cursor_col number The current column position of the cursor.
----@field cursor_row number The currow row position of the cursor.
+---@field cursor_row number The current row position of the cursor.
 ---@field cols MdTableColInfo[] Information about all columns in the table.
----@field root TSNode The root node of the table.
+---@field root TSNode? The root node of the table, or `nil` for a `template`.
 ---@field pipes boolean Whether the table is surrounded by pipes.
 ---@field indent_text string[] Indent text for each row.
 local MdTable = {}
 
+---@diagnostic disable-next-line: inject-field
+MdTable.__index = MdTable
+
 ---@param root TSNode The root node of a table.
 ---@return MdTable
 function MdTable:new(root)
-  assert(utils.is_tbl_root(root), 'not a table root node')
+  assert(TableNode.is_root(root), 'not a table root node')
 
   local cursor_pos = api.nvim_win_get_cursor(0)
   local cursor_row, cursor_col = cursor_pos[1] - 1, cursor_pos[2]
 
-  local start = root:start();
-  local end_ = root:end_();
+  local start = root:start()
+  local end_ = root:end_()
   local indent = 0
   local cols = {}
   local rows = {}
@@ -44,20 +51,27 @@ function MdTable:new(root)
   local pipes = false
   local indent_text = {}
 
+  -- Without outer pipes, padding of the first cell looks like indentation. The delimiter row is
+  -- never padded, so use it as the limit (its node starts at column 0, its first child doesn't).
+  local indent_limit = math.huge
+  local _, delimiter = TableNode.first_rows(root)
+  local first = delimiter and delimiter:child(0)
+  if first then indent_limit = select(2, first:start()) end
+
   for _, row in utils.iter_named_children(root) do
-    if not utils.is_tbl_row(row) then goto continue end
+    if not TableNode.is_row(row) then goto continue end
 
     local r = #rows + 1
 
     rows[r] = {}
 
-    local _, i = row:start()
-    indent = math.max(i, indent)
+    local y, x = row:start()
+    x = math.min(x, indent_limit)
+    indent = math.max(x, indent)
 
     if r == 1 and row:child(0):type() == '|' then pipes = true end
 
     -- Preserve indent text
-    local y, x = row:start()
     local t = api.nvim_buf_get_text(0, y, 0, y, x, {})
     indent_text[r] = table.concat(t)
 
@@ -66,7 +80,9 @@ function MdTable:new(root)
 
       local text = ts.get_node_text(col, 0):match('^%s*(.-)%s*$')
       local width = fn.strwidth(text)
-      local type = self:cell_type(text)
+      ---@type CellType
+      local type = CellType.Text
+      if r == C.DELIMITER_ROW then type = CellType.from_delimiter(text) end
 
       -- Set the current column position of the cursor in the table.
       local end_row, end_col = col:end_()
@@ -77,15 +93,7 @@ function MdTable:new(root)
       if r == 1 then
         cols[c].max_width = width
       elseif r == C.DELIMITER_ROW then
-        if type == C.CELL_LEFT then
-          cols[c].alighment = C.ALIGN_LEFT
-        elseif type == C.CELL_RIGHT then
-          cols[c].alighment = C.ALIGN_RIGHT
-        elseif type == C.CELL_CENTER then
-          cols[c].alighment = C.ALIGN_CENTER
-        elseif type == C.CELL_DELIMITER then
-          cols[c].alighment = C.ALIGN_NONE
-        end
+        cols[c].alignment = type.align
       else
         cols[c].max_width = math.max(width, cols[c].max_width or 0)
       end
@@ -93,6 +101,14 @@ function MdTable:new(root)
       rows[r][c] = { type = type, text = text }
     end
     ::continue::
+  end
+
+  -- Fill short rows
+  for r, row in ipairs(rows) do MdTable:extend_row_to(row, #cols, r) end
+
+  -- Room for the delimiter, like `:-:`
+  for c, cell in ipairs(rows[C.DELIMITER_ROW] or {}) do
+    cols[c].max_width = math.max(cell.type.min_width, cols[c].max_width or 0)
   end
 
   ---@type MdTable
@@ -109,9 +125,33 @@ function MdTable:new(root)
     indent_text = indent_text,
   }
 
-  ---@diagnostic disable-next-line: inject-field
-  self.__index = self
   return setmetatable(m, self)
+end
+
+---Lines of a new empty table.
+---@param pipes boolean Whether the table is surrounded by pipes.
+---@return string[]
+---@diagnostic disable-next-line: inject-field
+function MdTable.template(pipes)
+  local header = { { type = CellType.Text, text = 'Column1' }, { type = CellType.Text, text = 'Column2' } }
+  local delimiter = { { type = CellType.Delimiter, text = '-' }, { type = CellType.Delimiter, text = '-' } }
+  local row = { { type = CellType.Text, text = 'x' }, { type = CellType.Text, text = 'x' } }
+  local col = { max_width = fn.strwidth('Column1'), alignment = ColAlign.None }
+
+  ---@type MdTable
+  local m = {
+    start = 0,
+    end_ = 0,
+    indent = 0,
+    cols = { col, vim.deepcopy(col) },
+    rows = { header, delimiter, row },
+    cursor_col = 1,
+    cursor_row = 1,
+    pipes = pipes,
+    indent_text = { '', '', '' },
+  }
+
+  return setmetatable(m, MdTable):generate_rows()
 end
 
 ---Generate an array of formatted rows.
@@ -126,106 +166,49 @@ end
 
 ---Generate a single formatted row.
 ---@param index number The index of the row to generate.
----@return string
+---@return string line The row.
+---@return number[] offsets The 0-based byte column where each cell starts in `line`.
 function MdTable:generate_row(index)
   local padd = conf.get_config().padd_column_separators
   local line = {}
+  local length = 0
+  local offsets = {}
   local row = self.rows[index]
   local indent_text = self.indent_text[index]
 
-  table.insert(line, indent_text)
-
-  table.insert(line, string.rep(' ', self.indent - #indent_text))
-
-  if self.pipes then
-    local del = padd and '| ' or '|'
-    table.insert(line, del)
+  local function add(text)
+    table.insert(line, text)
+    length = length + #text
   end
 
-  local cell = row[1]
-  table.insert(line, self:cell_text(cell.type, cell.text, 1))
+  add(indent_text)
+  add(string.rep(' ', self.indent - #indent_text))
 
-  local len = #row
+  if self.pipes then add(padd and '| ' or '|') end
 
-  for c = 2, len do
-    cell = row[c]
-    local del = padd and ' | ' or '|'
+  for c = 1, #row do
+    if c > 1 then add(padd and ' | ' or '|') end
 
-    table.insert(line, del)
-    table.insert(line, self:cell_text(cell.type, cell.text, c))
+    offsets[c] = length
+    add(row[c].type:format(row[c].text, self.cols[c]))
   end
 
-  if self.pipes then
-    local del = padd and ' |' or '|'
-    table.insert(line, del)
-  end
+  if self.pipes then add(padd and ' |' or '|') end
 
-  return table.concat(line)
-end
-
----Get the type of cell for a given string.
----@param text string
----@return CellType
-function MdTable:cell_type(text)
-  if text:match('^:%-+$') then return C.CELL_LEFT end
-  if text:match('^%-+:$') then return C.CELL_RIGHT end
-  if text:match('^:%-+:$') then return C.CELL_CENTER end
-  if text:match('^%-+$') then return C.CELL_DELIMITER end
-
-  return C.CELL_TEXT
-end
-
----Format the cell text and return the formatted text.
----@param type CellType Type of this cell.
----@param text string Text of the cell.
----@param cell number Cell index in the row.
----@return string
-function MdTable:cell_text(type, text, cell)
-  if type == C.CELL_LEFT then
-    local hyphens = string.rep('-', self.cols[cell].max_width - 1)
-    return ':' .. hyphens
-  end
-
-  if type == C.CELL_RIGHT then
-    local hyphens = string.rep('-', self.cols[cell].max_width - 1)
-    return hyphens .. ':'
-  end
-
-  if type == C.CELL_CENTER then
-    local hyphens = string.rep('-', self.cols[cell].max_width - 2)
-    return ':' .. hyphens .. ':'
-  end
-
-  if type == C.CELL_DELIMITER then
-    return string.rep('-', self.cols[cell].max_width)
-  end
-
-  local col = self.cols[cell]
-
-  if col.alighment == C.ALIGN_LEFT or col.alighment == C.ALIGN_NONE then
-    local padding = col.max_width - fn.strwidth(text)
-    return text .. string.rep(' ', padding)
-  end
-
-  if col.alighment == C.ALIGN_RIGHT then
-    local padding = col.max_width - fn.strwidth(text)
-    return string.rep(' ', padding) .. text
-  end
-
-  local max_width = self.cols[cell].max_width
-  local padding = max_width - fn.strwidth(text)
-  local left_padding = math.floor(padding / 2)
-  local right_padding = padding - left_padding
-
-  return table.concat({ string.rep(' ', left_padding), text, string.rep(' ', right_padding) })
+  return table.concat(line), offsets
 end
 
 ---Extend a row (to a given length) by inserting new cells at the end.
 ---@param row MdTableCell[] The row to extend.
 ---@param len number The length to extend to.
-function MdTable:extend_row_to(row, len)
-  for index = #row + 1, len do
-    row[index] = { type = C.CELL_TEXT, text = ' ' }
+---@param index number The index of the row in the table.
+function MdTable:extend_row_to(row, len, index)
+  for c = #row + 1, len do
+    if index == C.DELIMITER_ROW then
+      row[c] = { type = CellType.Delimiter, text = '-' }
+    else
+      row[c] = { type = CellType.Text, text = ' ' }
+    end
   end
 end
 
@@ -234,9 +217,9 @@ end
 ---@param col_index number
 ---@return MdTableCell
 function MdTable:gen_cell_for(row_index, col_index)
-  local cell_delimiter = { text = '-', type = C.CELL_DELIMITER }
-  local cell_x = { text = 'x', type = C.CELL_TEXT }
-  local cell_space = { text = ' ', type = C.CELL_TEXT }
+  local cell_delimiter = { text = '-', type = CellType.Delimiter }
+  local cell_x = { text = 'x', type = CellType.Text }
+  local cell_space = { text = ' ', type = CellType.Text }
 
   if row_index == C.DELIMITER_ROW then return cell_delimiter end
   if row_index == 1 or col_index == 1 or col_index == #self.cols + 1 then return cell_x end
@@ -247,7 +230,7 @@ end
 ---@param index number The index at which to add the column.
 function MdTable:insert_column_at(index)
   for i, row in ipairs(self.rows) do
-    self:extend_row_to(row, index - 1)
+    self:extend_row_to(row, index - 1, i)
 
     local cell = self:gen_cell_for(i, index)
 
@@ -256,19 +239,9 @@ function MdTable:insert_column_at(index)
 
   local cell = self:gen_cell_for(1, index)
 
-  local col_info = { max_width = fn.strwidth(cell.text), alighment = C.ALIGN_NONE }
+  local col_info = { max_width = fn.strwidth(cell.text), alignment = ColAlign.None }
 
   table.insert(self.cols, index, col_info)
-end
-
----Insert a column to the left of current column.
-function MdTable:insert_column_left()
-  self:insert_column_at(self.cursor_col)
-end
-
----Insert a column to the left of current column.
-function MdTable:insert_column_right()
-  self:insert_column_at(self.cursor_col + 1)
 end
 
 ---Insert a row at the given index.
@@ -279,8 +252,8 @@ function MdTable:insert_row_at(index)
   local row = {}
 
   local col_count = #self.cols
-  local cell_space = { type = C.CELL_TEXT, text = ' ' }
-  local cell_x = { type = C.CELL_TEXT, text = 'x' }
+  local cell_space = { type = CellType.Text, text = ' ' }
+  local cell_x = { type = CellType.Text, text = 'x' }
 
   row[1] = cell_x
 
@@ -296,14 +269,23 @@ function MdTable:insert_row_at(index)
   return index
 end
 
----Insert a row above the current row.
-function MdTable:insert_row_up()
-  return self:insert_row_at(self.cursor_row)
-end
+---Whether the table breaks without outer pipes: one column, a padded first column (could become a
+---code block), or an empty edge cell (reads as a pipe).
+---@return boolean
+function MdTable:needs_pipes()
+  local function is_empty(cell) return cell == nil or vim.trim(cell.text) == '' end
 
----Insert a row below the current row.
-function MdTable:insert_row_down()
-  return self:insert_row_at(self.cursor_row + 1)
+  if #self.cols == 1 then return true end
+
+  local align = self.cols[1].alignment
+  if align and align:pads_start() then return true end
+
+  for _, row in ipairs(self.rows) do
+    if is_empty(row[1]) then return true end
+  end
+
+  local header = self.rows[1]
+  return is_empty(header[#header])
 end
 
 ---Render the table to the buffer.
@@ -313,7 +295,13 @@ function MdTable:render()
     return
   end
 
+  if self:needs_pipes() then self.pipes = true end
+
   local rows = self:generate_rows()
+
+  -- Don't mark the buffer modified for nothing
+  if vim.deep_equal(rows, api.nvim_buf_get_lines(0, self.start, self.end_, true)) then return end
+
   api.nvim_buf_set_lines(0, self.start, self.end_, true, rows)
 end
 
@@ -357,24 +345,13 @@ function MdTable:swap_rows(first, second)
   self.rows[first], self.rows[second] = self.rows[second], self.rows[first]
 end
 
----Move the cursor to a specific cell.
+---Move the cursor to the start of a cell.
 ---@param row number Row index of the cell.
 ---@param col number Column index of the cell.
 function MdTable:move_cursor_to(row, col)
-  local padd = conf.get_config().padd_column_separators
+  local _, offsets = self:generate_row(row)
 
-  local c = 0
-
-  if self.pipes then c = padd and 2 or 1 end
-
-  for i = 1, col - 1 do
-    c = c + self.cols[i].max_width
-    c = padd and c + 3 or c + 1
-  end
-
-  local r = self.start + row
-
-  api.nvim_win_set_cursor(0, { r, c })
+  api.nvim_win_set_cursor(0, { self.start + row, offsets[col] })
 end
 
 return MdTable

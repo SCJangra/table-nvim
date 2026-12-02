@@ -1,59 +1,76 @@
 local api = vim.api
 
-local utils = require('table-nvim.utils')
+local TableNode = require('table-nvim.table_node')
 local MdTable = require('table-nvim.md_table')
 local C = require('table-nvim.constants')
+local Direction = require('table-nvim.direction')
 
 local M = {}
 
----Add a new column to the table.
----@param left boolean If `true` the column is added to the left of current column, and to the right otherwise.
-local function insert_column(left)
-  local root = utils.get_tbl_root(utils.get_node());
+---Insert a new column next to the current column.
+---@param direction Direction `Backward` to insert it on the left, `Forward` on the right.
+function M.insert_column(direction)
+  local root = TableNode.get_cursor_root()
   if not root then return end
 
   local t = MdTable:new(root)
 
-  if left then t:insert_column_left() else t:insert_column_right() end
+  t:insert_column_at(direction:insert_index(t.cursor_col))
 
   t:render()
 end
 
-function M.insert_column_left() insert_column(true) end
+function M.insert_column_left() M.insert_column(Direction.Backward) end
 
-function M.insert_column_right() insert_column(false) end
+function M.insert_column_right() M.insert_column(Direction.Forward) end
 
----Insert a new column to the table.
----@param up boolean If `true` the row is insert above current row, and below otherwise.
-local function insert_row(up)
-  local root = utils.get_tbl_root(utils.get_node());
+---Insert a new row next to the current row.
+---@param direction Direction `Backward` to insert it above, `Forward` below.
+function M.insert_row(direction)
+  local root = TableNode.get_cursor_root()
   if not root then return end
 
   local t = MdTable:new(root)
 
-  local index = up and t:insert_row_up() or t:insert_row_down()
+  local index = t:insert_row_at(direction:insert_index(t.cursor_row))
 
   t:render_row(index)
 end
 
-function M.insert_row_up() insert_row(true) end
+function M.insert_row_up() M.insert_row(Direction.Backward) end
 
-function M.insert_row_down() insert_row(false) end
+function M.insert_row_down() M.insert_row(Direction.Forward) end
 
-function M.insert_table()
+---Insert a new table on an empty line, or below the current line or table.
+---@param pipes boolean Whether the table is surrounded by pipes.
+function M.insert_new_table(pipes)
+  local root = TableNode.get_cursor_root()
+  local lines = MdTable.template(pipes)
+
+  if root then
+    local last = root:end_() - 1
+    table.insert(lines, 1, '')
+    api.nvim_buf_set_lines(0, last + 1, last + 1, true, lines)
+    return
+  end
+
   local row = api.nvim_win_get_cursor(0)[1] - 1
-  local lines = utils.gen_table()
-  api.nvim_buf_set_lines(0, row, row + 1, true, lines)
+
+  if api.nvim_get_current_line():match('^%s*$') then
+    api.nvim_buf_set_lines(0, row, row + 1, true, lines)
+    return
+  end
+
+  table.insert(lines, 1, '')
+  api.nvim_buf_set_lines(0, row + 1, row + 1, true, lines)
 end
 
-function M.insert_table_alt()
-  local row = api.nvim_win_get_cursor(0)[1] - 1
-  local lines = utils.gen_table_alt()
-  api.nvim_buf_set_lines(0, row, row + 1, true, lines)
-end
+function M.insert_table() M.insert_new_table(true) end
+
+function M.insert_table_alt() M.insert_new_table(false) end
 
 function M.delete_current_column()
-  local root = utils.get_tbl_root(utils.get_node());
+  local root = TableNode.get_cursor_root()
   if not root then return end
 
   local t = MdTable:new(root)
@@ -61,61 +78,53 @@ function M.delete_current_column()
   t:render()
 end
 
-local function move_column(left)
-  local root = utils.get_tbl_root(utils.get_node());
+---Swap the current column with the one next to it.
+---@param direction Direction `Backward` to swap it with the column on the left, `Forward` on the right.
+function M.move_column(direction)
+  local root = TableNode.get_cursor_root()
   if not root then return end
 
   local t = MdTable:new(root)
   local first = t.cursor_col
-  local second = left and first - 1 or first + 1
+  local second = first + direction.step
 
-  if left and second < 1 then return end
-  if not left and second > #t.cols then return end
+  if second < 1 or second > #t.cols then return end
 
   t:swap_columns(first, second)
   t:render()
   t:move_cursor_to(t.cursor_row, second)
 end
 
-function M.move_column_left() move_column(true) end
+function M.move_column_left() M.move_column(Direction.Backward) end
 
-function M.move_column_right() move_column(false) end
+function M.move_column_right() M.move_column(Direction.Forward) end
 
-local function move_row(up)
-  local root = utils.get_tbl_root(utils.get_node());
+---Swap the current row with the one next to it.
+---@param direction Direction `Backward` to swap it with the row above, `Forward` below.
+function M.move_row(direction)
+  local root = TableNode.get_cursor_root()
   if not root then return end
 
-  local start = root:start() + C.DELIMITER_ROW
-
-  -- Minus 1 is because the end row index is one larger than the final row in the table.
-  local end_ = root:end_() - 1
+  -- Body rows only
+  local first = root:start() + C.DELIMITER_ROW
+  local last = root:end_() - 1
 
   local cursor = api.nvim_win_get_cursor(0)
+  local row = cursor[1] - 1
+  local other = row + direction.step
 
-  -- Minus 1 to convert row index to 0-based indexing.
-  local cursor_row = cursor[1] - 1
+  if row < first or other < first or other > last then return end
 
-  if up and cursor_row <= start then return end
-  if not up and cursor_row >= end_ or cursor_row < start then return end
-
-  local second_row = up and cursor_row - 1 or cursor_row + 1
-
-  local first, second
-  if up then first, second = second_row, cursor_row else first, second = cursor_row, second_row end
-
-  -- Plus 1 because indexes are end-exclusive
-  local lines = api.nvim_buf_get_lines(0, first, second + 1, true)
+  local top = math.min(row, other)
+  local lines = api.nvim_buf_get_lines(0, top, top + 2, true)
   lines[1], lines[2] = lines[2], lines[1]
+  api.nvim_buf_set_lines(0, top, top + 2, true, lines)
 
-  -- Plus 1 because indexes are end-exclusive
-  api.nvim_buf_set_lines(0, first, second + 1, true, lines)
-
-  -- Plus 1 to convert to 1-based indexing.
-  api.nvim_win_set_cursor(0, { second_row + 1, cursor[2] })
+  api.nvim_win_set_cursor(0, { other + 1, cursor[2] })
 end
 
-function M.move_row_up() move_row(true) end
+function M.move_row_up() M.move_row(Direction.Backward) end
 
-function M.move_row_down() move_row(false) end
+function M.move_row_down() M.move_row(Direction.Forward) end
 
 return M

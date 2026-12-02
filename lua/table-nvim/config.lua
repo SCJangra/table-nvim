@@ -3,6 +3,7 @@
 ---@field filetypes string[] Filetypes to attach to. Compound filetypes match if any part is listed.
 ---@field mappings TableNvimMappings Keymappings. `next` and `prev` work in Normal and Insert mode. All other mappings work in Normal mode.
 
+
 ---@class (exact) TableNvimMappings Keymappings used in this plugin.
 ---@field next string Go to next cell.
 ---@field prev string Go to previous cell.
@@ -18,10 +19,13 @@
 ---@field insert_table_alt string Insert a new table that is not surrounded by pipes.
 ---@field delete_column string Delete the column under cursor.
 
+local M = {}
+
 ---@type TableNvimConfig
 local uconf = {
   padd_column_separators = true,
   filetypes = { 'markdown', 'mdx' },
+
   mappings = {
     next = '<TAB>',
     prev = '<S-TAB>',
@@ -40,18 +44,24 @@ local uconf = {
 }
 
 ---Configure the plugin.
----@param config TableNvimConfig
-local set_config = function(config)
-  uconf = vim.tbl_deep_extend('force', uconf, config)
+---@param config TableNvimConfig? Options to change; the defaults are used for the rest.
+function M.set_config(config)
+  uconf = vim.tbl_deep_extend('force', uconf, config or {})
 end
 
 ---Returns the current configuration
 ---@return TableNvimConfig
-local get_config = function()
+function M.get_config()
   return uconf
 end
 
-return {
-  set_config = set_config,
-  get_config = get_config
-}
+---Is any part of the (possibly compound) filetype supported.
+---@param ft string The filetype to check, e.g. `mail.markdown`.
+---@return boolean
+function M.supports_ft(ft)
+  return vim.iter(vim.split(ft, '.', { plain = true })):any(function(part)
+    return vim.tbl_contains(uconf.filetypes, part)
+  end)
+end
+
+return M

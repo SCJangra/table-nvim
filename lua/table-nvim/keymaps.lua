@@ -4,9 +4,11 @@ local conf = require('table-nvim.config')
 local nav = require('table-nvim.nav')
 local edit = require('table-nvim.edit')
 
+local M = {}
+
 ---Setup keymaps
 ---@param buf number Buffer number.
-local set_keymaps = function(buf)
+function M.set_keymaps(buf)
   local maps = conf.get_config().mappings
 
   if not maps then return end
@@ -72,6 +74,4 @@ local set_keymaps = function(buf)
   end
 end
 
-return {
-  set_keymaps = set_keymaps
-}
+return M
