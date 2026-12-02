@@ -345,6 +345,50 @@ function MdTable:swap_rows(first, second)
   self.rows[first], self.rows[second] = self.rows[second], self.rows[first]
 end
 
+---Index of the column with this header.
+---@param name string The header text of the column.
+---@return number?
+function MdTable:find_column(name)
+  for c, cell in ipairs(self.rows[1]) do
+    if cell.text == name then return c end
+  end
+end
+
+---Sort the body rows by columns, the first one first. Numbers come first. The sort is stable.
+---@param keys { col: number, order: SortOrder }[] The columns to sort by, and their order.
+function MdTable:sort(keys)
+  local body = {}
+
+  for r = C.DELIMITER_ROW + 1, #self.rows do
+    table.insert(body, { cells = self.rows[r], indent_text = self.indent_text[r], index = r })
+  end
+
+  local function key(row, col)
+    local text = row.cells[col] and row.cells[col].text or ''
+    if not text:find('%d') then return text end
+
+    return tonumber(text) or text
+  end
+
+  table.sort(body, function(a, b)
+    for _, k in ipairs(keys) do
+      local ka, kb = key(a, k.col), key(b, k.col)
+
+      if ka ~= kb then
+        if type(ka) ~= type(kb) then return type(ka) == 'number' end
+        return k.order:before(ka, kb)
+      end
+    end
+
+    return a.index < b.index
+  end)
+
+  for i, row in ipairs(body) do
+    self.rows[C.DELIMITER_ROW + i] = row.cells
+    self.indent_text[C.DELIMITER_ROW + i] = row.indent_text
+  end
+end
+
 ---Move the cursor to the start of a cell.
 ---@param row number Row index of the cell.
 ---@param col number Column index of the cell.
